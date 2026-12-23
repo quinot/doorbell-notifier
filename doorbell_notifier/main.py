@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+import io
 import json
 import logging
 
@@ -14,14 +15,29 @@ import emoji
 import paho.mqtt.client as mqtt
 import yaml
 
+import gi
+
 try:
-    import gi
     gi.require_version("Notify", "0.7")
     gi.require_version("GSound", "1.0")
     from gi.repository import Notify, GSound
     _GI_AVAILABLE = True
 except Exception:
     _GI_AVAILABLE = False
+
+try:
+    gi.require_version("Pango", "1.0")
+    gi.require_version("PangoCairo", "1.0")
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import Pango, PangoCairo, GdkPixbuf
+
+    import cairo
+    _EMOJI_RENDER_AVAILABLE = True
+except Exception:
+    _EMOJI_RENDER_AVAILABLE = False
+
+EMOJI_FONT = "Noto Color Emoji"
+EMOJI_ICON_SIZE = 128
 
 
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "doorbell-notifier")
@@ -178,12 +194,65 @@ def view_config():
         print()
 
 
-def _resolve_icon_or_sound(value):
+def _resolve_file_or_id(value):
     """Return (is_file, resolved_value): expand paths, otherwise treat as theme name."""
     if value and (value.startswith("/") or value.startswith("~/") or value.startswith("$HOME/")):
         return True, os.path.expandvars(os.path.expanduser(value))
     return False, value
 
+
+def _icon_to_emoji(value):
+    """Return the emoji character for an icon value, or None if it is not one.
+
+    Accepts an emoji alias with or without surrounding colons (e.g. "bell" or
+    ":bell:"), or a literal emoji character.
+    """
+    if emoji.is_emoji(value):
+        return value
+    alias = f":{value.strip(':')}:"
+    char = emoji.emojize(alias, language="alias")
+    return char if char != alias else None
+
+
+def _render_emoji(char, size=EMOJI_ICON_SIZE):
+    """Render an emoji character to a square GdkPixbuf with a transparent background."""
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    cr = cairo.Context(surface)
+    layout = PangoCairo.create_layout(cr)
+    layout.set_font_description(Pango.FontDescription.from_string(f"{EMOJI_FONT} {int(size * 0.8)}px"))
+    layout.set_text(char, -1)
+    _, logical = layout.get_pixel_extents()
+    cr.move_to((size - logical.width) / 2 - logical.x, (size - logical.height) / 2 - logical.y)
+    PangoCairo.show_layout(cr, layout)
+
+    # Round-trip through PNG to convert cairo's premultiplied BGRA to pixbuf RGBA
+    buf = io.BytesIO()
+    surface.write_to_png(buf)
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    loader.write(buf.getvalue())
+    loader.close()
+    return loader.get_pixbuf()
+
+
+def _resolve_icon(icon):
+    """Return (icon_name_or_path, pixbuf) for a notification icon.
+
+    File paths are expanded; otherwise the value is rendered as an emoji if it
+    names one, and falls back to a theme icon name.
+    """
+    if not icon:
+        return None, None
+    is_file, resolved = _resolve_file_or_id(icon)
+    if is_file:
+        return resolved, None
+    if _EMOJI_RENDER_AVAILABLE:
+        char = _icon_to_emoji(icon)
+        if char:
+            try:
+                return None, _render_emoji(char)
+            except Exception as e:
+                logger.warning("Failed to render emoji icon %r: %s", icon, e)
+    return icon, None
 
 
 def handle_message(payload_json, config):
@@ -224,15 +293,17 @@ def handle_message(payload_json, config):
         if Notify.is_initted():
             Notify.uninit()
         Notify.init("doorbell-notifier")
-        icon_is_file, icon_resolved = _resolve_icon_or_sound(icon) if icon else (False, None)
-        n = Notify.Notification.new("Doorbell", message, icon_resolved)
+        icon_name, icon_pixbuf = _resolve_icon(icon)
+        n = Notify.Notification.new("Doorbell", message, icon_name)
+        if icon_pixbuf:
+            n.set_image_from_pixbuf(icon_pixbuf)
         n.set_urgency(Notify.Urgency.CRITICAL)
         n.show()
 
         # Sound
         if sound:
             ctx = _get_gsound_ctx()
-            sound_is_file, sound_resolved = _resolve_icon_or_sound(sound)
+            sound_is_file, sound_resolved = _resolve_file_or_id(sound)
             try:
                 if sound_is_file:
                     ctx.play_simple({GSound.ATTR_MEDIA_FILENAME: sound_resolved}, None)

@@ -23,7 +23,8 @@ A desktop notification service that listens to MQTT topics and displays notifica
 
 Install system packages:
 ```bash
-sudo apt install pipx python3-gi gir1.2-notify-0.7 gir1.2-gsound-1.0
+sudo apt install pipx python3-gi gir1.2-notify-0.7 gir1.2-gsound-1.0 \
+  python3-gi-cairo gir1.2-pango-1.0 gir1.2-gdkpixbuf-2.0 fonts-noto-color-emoji
 ```
 
 **Package details:**
@@ -31,6 +32,7 @@ sudo apt install pipx python3-gi gir1.2-notify-0.7 gir1.2-gsound-1.0
 - `python3-gi` - Python GObject introspection bindings
 - `gir1.2-notify-0.7` - Desktop notification support (libnotify)
 - `gir1.2-gsound-1.0` - Desktop event sound support (GSound/libcanberra)
+- `python3-gi-cairo`, `gir1.2-pango-1.0`, `gir1.2-gdkpixbuf-2.0`, `fonts-noto-color-emoji` - Emoji notification icons (optional; without them, icons are always treated as theme names)
 
 ## Installation
 
@@ -112,6 +114,8 @@ Icons and sounds can be specified as:
 - A system theme name/ID (e.g. `bell`, `message-new-instant`) — passed directly to libnotify/libcanberra
 - An absolute or home-relative file path (e.g. `/usr/share/sounds/freedesktop/stereo/bell.oga`, `~/sounds/custom.oga`) — expanded and used as a file
 
+Icons can additionally be an emoji: either an emoji alias with or without colons (e.g. `bell`, `:camera:`, `package`), or a literal emoji character (e.g. `🔔`). Emojis are rendered with the Noto Color Emoji font and sent as the notification image. A non-path icon value is first tried as an emoji alias, and only used as a theme icon name if it isn't one — so `bell` shows the 🔔 emoji, while `camera-photo` uses the theme icon.
+
 > **Note:** libcanberra supports OGG Vorbis (`.oga`, `.ogg`) and WAV (`.wav`) sound files. MP3 files are not supported; convert them first with e.g. `ffmpeg -i input.mp3 output.oga`.
 
 ## Message Format
@@ -147,7 +151,7 @@ If `type` is not found in `payload_types`, the `default` entry is used as the ba
 |-------|-------------|
 | `type` | **Required.** Matches a key in `payload_types`. |
 | `message` | Notification body text. |
-| `icon` | Theme icon name or file path. |
+| `icon` | Emoji alias or character, theme icon name, or file path. |
 | `sound` | Theme sound ID or file path. |
 
 ## Usage

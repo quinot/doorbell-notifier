@@ -66,6 +66,14 @@ if [ ${#MISSING_DEPS[@]} -gt 0 ]; then
 fi
 
 echo "All dependencies found."
+
+# Optional: emoji icon rendering
+if ! python3 -c "import cairo, gi; gi.require_version('PangoCairo','1.0'); gi.require_version('GdkPixbuf','2.0'); from gi.repository import PangoCairo, GdkPixbuf" &> /dev/null \
+   || ! fc-list | grep -qi "Noto Color Emoji"; then
+  echo ""
+  echo "Note: emoji notification icons are unavailable. To enable them:"
+  echo "  sudo apt install python3-gi-cairo gir1.2-pango-1.0 gir1.2-gdkpixbuf-2.0 fonts-noto-color-emoji"
+fi
 echo ""
 
 # Install via pipx
